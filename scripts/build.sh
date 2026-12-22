@@ -15,7 +15,8 @@ esac
 # VLC's ninja makes the job pipe of Apple's make 3.81 non-blocking, which stops that make with
 # "read jobs pipe: Resource temporarily unavailable". Make 4.4 hands out jobs through a named pipe instead.
 GNU_MAKE="$(brew --prefix make 2>/dev/null || true)/libexec/gnubin"
-[ ! -x "$GNU_MAKE/make" ] || export PATH="$GNU_MAKE:$PATH"
+# VLCKit's script sets its own PATH, with VLC_PATH in front of the system folders.
+[ ! -x "$GNU_MAKE/make" ] || export PATH="$GNU_MAKE:$PATH" VLC_PATH="$GNU_MAKE"
 case "$(make --version | sed -n '1s/.* //p')" in
   3.*|4.[0-3]|4.[0-3].*) echo "error: needs GNU make 4.4 or newer (brew install make)" >&2; exit 1 ;;
 esac
