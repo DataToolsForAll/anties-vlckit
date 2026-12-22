@@ -26,6 +26,7 @@ On a Mac with Xcode 26 and GNU make 4.4 (`brew install make`): `scripts/build.sh
 
 1. reads the linker's list of every object file in the framework, finds the source of each and all headers it includes, and
    fails if any is GPL-only (`scripts/check_licences.py`);
+   Then it writes the privacy manifest Apple asks for, from the system calls the binary really makes (`scripts/privacy_manifest.py`);
 2. packs the frameworks with their source;
 3. publishes a release, if you tick the box.
 

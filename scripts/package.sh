@@ -20,6 +20,10 @@ trap 'rm -rf "$STAGE"' EXIT
 # The framework
 mkdir "$STAGE/$NAME-binary"
 cp -R "$KIT/build/$NAME.xcframework" "$STAGE/$NAME-binary/"
+NM="$(ls /usr/bin/llvm-nm* 2>/dev/null | sort -V | tail -n 1 || true)"
+for framework in "$STAGE/$NAME-binary/$NAME.xcframework"/*/"$NAME.framework"; do
+  "${NM:-nm}" -u "$framework/$NAME" | python3 "$ROOT/scripts/privacy_manifest.py" "$framework"
+done
 cp "$VLC/COPYING.LIB" "$STAGE/$NAME-binary/COPYING.LIB"
 {
   echo "$NAME $LABEL"
