@@ -1,0 +1,127 @@
+From 4cd68470fdb5a8bb463fcd822e0676d2548cfcfb Mon Sep 17 00:00:00 2001
+From: AntiES VLCKit build <noreply@example.invalid>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH 49/52] contrib: ffmpeg: leave out the GPL arm64 files
+
+ac3dsp_init_aarch64.c, ac3dsp_neon.S and crc.S carry GPL headers but are built
+for arm64 without --enable-gpl. FFmpeg falls back to its portable C code.
+---
+ .../src/ffmpeg/ffmpeg-no-gpl-aarch64.patch    | 87 +++++++++++++++++++
+ contrib/src/ffmpeg/rules.mak                  |  7 ++
+ 2 files changed, 94 insertions(+)
+ create mode 100755 contrib/src/ffmpeg/ffmpeg-no-gpl-aarch64.patch
+
+diff --git a/contrib/src/ffmpeg/ffmpeg-no-gpl-aarch64.patch b/contrib/src/ffmpeg/ffmpeg-no-gpl-aarch64.patch
+new file mode 100755
+index 0000000..c762eb6
+--- /dev/null
++++ b/contrib/src/ffmpeg/ffmpeg-no-gpl-aarch64.patch
+@@ -0,0 +1,87 @@
++--- a/libavcodec/aarch64/Makefile
+++++ b/libavcodec/aarch64/Makefile
++@@ -1,5 +1,4 @@
++ # subsystems
++-OBJS-$(CONFIG_AC3DSP)                   += aarch64/ac3dsp_init_aarch64.o
++ OBJS-$(CONFIG_FDCTDSP)                  += aarch64/fdctdsp_init_aarch64.o
++ OBJS-$(CONFIG_FMTCONVERT)               += aarch64/fmtconvert_init.o
++ OBJS-$(CONFIG_H264CHROMA)               += aarch64/h264chroma_init_aarch64.o
++@@ -42,7 +41,6 @@
++ # subsystems
++ NEON-OBJS-$(CONFIG_AAC_DECODER)         += aarch64/sbrdsp_neon.o
++ NEON-OBJS-$(CONFIG_AAC_ENCODER)         += aarch64/aacencdsp_neon.o
++-NEON-OBJS-$(CONFIG_AC3DSP)              += aarch64/ac3dsp_neon.o
++ NEON-OBJS-$(CONFIG_FDCTDSP)             += aarch64/fdctdsp_neon.o
++ NEON-OBJS-$(CONFIG_FMTCONVERT)          += aarch64/fmtconvert_neon.o
++ NEON-OBJS-$(CONFIG_H264CHROMA)          += aarch64/h264cmc_neon.o
++--- a/libavcodec/ac3dsp.c
+++++ b/libavcodec/ac3dsp.c
++@@ -389,9 +389,7 @@
++     c->downmix               = NULL;
++     c->downmix_fixed         = NULL;
++ 
++-#if ARCH_AARCH64
++-    ff_ac3dsp_init_aarch64(c);
++-#elif ARCH_ARM
+++#if ARCH_ARM
++     ff_ac3dsp_init_arm(c);
++ #elif ARCH_X86 && HAVE_X86ASM
++     ff_ac3dsp_init_x86(c);
++--- a/libavcodec/ac3dsp.h
+++++ b/libavcodec/ac3dsp.h
++@@ -107,7 +107,6 @@
++ } AC3DSPContext;
++ 
++ void ff_ac3dsp_init(AC3DSPContext *c);
++-void ff_ac3dsp_init_aarch64(AC3DSPContext *c);
++ void ff_ac3dsp_init_arm(AC3DSPContext *c);
++ void ff_ac3dsp_init_x86(AC3DSPContext *c);
++ void ff_ac3dsp_init_mips(AC3DSPContext *c);
++--- a/libavutil/aarch64/Makefile
+++++ b/libavutil/aarch64/Makefile
++@@ -1,8 +1,6 @@
++ OBJS += aarch64/cpu.o                                                 \
++         aarch64/float_dsp_init.o                                      \
++         aarch64/tx_float_init.o                                       \
++-
++-ARMV8-OBJS += aarch64/crc.o
++ 
++ NEON-OBJS += aarch64/float_dsp_neon.o                                 \
++              aarch64/tx_float_neon.o                                  \
++--- a/libavutil/crc.c
+++++ b/libavutil/crc.c
++@@ -25,9 +25,7 @@
++ #include "bswap.h"
++ #include "crc.h"
++ #include "error.h"
++-#if ARCH_AARCH64
++-#include "libavutil/aarch64/crc.h"
++-#elif ARCH_X86
+++#if ARCH_X86
++ #include "libavutil/x86/crc.h"
++ #endif
++ 
++@@ -388,11 +386,7 @@
++         return NULL;
++ // Check for arch-specific extensions first to avoid initializing
++ // ordinary CRC tables unnecessarily.
++-#if ARCH_AARCH64
++-    const AVCRC *table = ff_crc_get_table_aarch64(crc_id);
++-    if (table)
++-        return table;
++-#elif ARCH_X86
+++#if ARCH_X86
++     const AVCRC *table = ff_crc_get_table_x86(crc_id);
++     if (table)
++         return table;
++@@ -418,9 +412,7 @@
++                 const uint8_t *buffer, size_t length)
++ {
++     if (ctx[0]) {
++-#if ARCH_AARCH64
++-        return ff_crc_aarch64(ctx, crc, buffer, length);
++-#elif ARCH_X86
+++#if ARCH_X86
++         return ff_crc_x86(ctx, crc, buffer, length);
++ #endif
++     }
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index 6e4d66d..bd89b38 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -266,6 +266,13 @@ ifdef USE_FFMPEG
+ 	$(APPLY) $(SRC)/ffmpeg/0001-bring-back-XP-support.patch
+ 	$(APPLY) $(SRC)/ffmpeg/0011-avcodec-videotoolboxenc-disable-calls-on-unsupported.patch
+ 	$(APPLY) $(SRC)/ffmpeg/avcodec-fix-compilation-visionos.patch
++	# GPL files that FFmpeg compiles for arm64 even without --enable-gpl
++	$(APPLY) $(SRC)/ffmpeg/ffmpeg-no-gpl-aarch64.patch
++	rm $(UNPACK_DIR)/libavcodec/aarch64/ac3dsp_init_aarch64.c
++	rm $(UNPACK_DIR)/libavcodec/aarch64/ac3dsp_neon.S
++	rm $(UNPACK_DIR)/libavutil/aarch64/crc.S $(UNPACK_DIR)/libavutil/aarch64/crc.h
++	# never compiled here, but GPL as well
++	rm $(UNPACK_DIR)/libavutil/macos_kperf.c $(UNPACK_DIR)/libavutil/macos_kperf.h
+ endif
+ ifdef USE_LIBAV
+ 	$(APPLY) $(SRC)/ffmpeg/libav_gsm.patch
+-- 
+2.43.0
+

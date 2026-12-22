@@ -1,0 +1,120 @@
+# Builds both frameworks, refuses them if any GPL code was linked in, and (when asked) publishes them with their source.
+name: Build VLCKit
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a release when both builds pass"
+        type: boolean
+        default: false
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  recipe:
+    name: Check the recipe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checker tests
+        run: python3 -B -m unittest discover tests
+      - name: Patches apply
+        run: |
+          source versions.env
+          git config --global user.name check
+          git config --global user.email check@example.invalid
+          fetch() { git init -q "$1"; git -C "$1" fetch -q --depth 1 "$2" "$3"; git -C "$1" checkout -q FETCH_HEAD; }
+          fetch kit "$VLCKIT_REPO" "$VLCKIT_COMMIT"
+          fetch vlc https://code.videolan.org/videolan/vlc.git "$VLC_COMMIT"
+          git -C kit am "$PWD"/patches/vlckit/*.patch
+          cp patches/vlc/*.patch kit/libvlc/patches/
+          git -C vlc am -q "$PWD"/kit/libvlc/patches/*.patch
+
+  build:
+    name: ${{ matrix.platform }}
+    needs: recipe
+    runs-on: macos-15
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, tvos]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | grep -viE 'beta|_rc' | sort -V | tail -n 1 || true)
+          [ -n "$XCODE_APP" ] || { echo "::error::No Xcode 26 or newer on this runner."; exit 1; }
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/w" out
+          scripts/build.sh ${{ matrix.platform }} "$RUNNER_TEMP/w" > out/build-${{ matrix.platform }}.log 2>&1 || {
+            grep -nE "error:|Error [0-9]|\*\*\*" out/build-${{ matrix.platform }}.log | tail -40
+            tail -80 out/build-${{ matrix.platform }}.log
+            exit 1
+          }
+
+      - name: Reject GPL code
+        run: |
+          VLC="$RUNNER_TEMP/w/VLCKit/libvlc/vlc"
+          case ${{ matrix.platform }} in ios) OS=iPhone ;; tvos) OS=AppleTV ;; esac
+          for kind in OS Simulator; do
+            map=$(ls "$RUNNER_TEMP"/w/maps/*.txt | grep -i "$([ $kind = OS ] && echo 'os-arm64' || echo 'simulator-arm64')")
+            python3 scripts/check_licences.py \
+              --contrib "$VLC/contrib/$OS$kind-aarch64" \
+              --vlc "$VLC" --vlc-build "$VLC/build-$OS$kind/arm64" \
+              --kit "$RUNNER_TEMP/w/VLCKit" $map | tee -a out/licences-${{ matrix.platform }}.txt
+          done
+
+      - name: Package with source
+        run: scripts/package.sh ${{ matrix.platform }} "$RUNNER_TEMP/w" out
+
+      - name: Keep linker maps
+        if: always()
+        run: tar -C "$RUNNER_TEMP/w" -czf out/maps-${{ matrix.platform }}.tar.gz maps || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.platform }}
+          path: out/
+          compression-level: 0
+
+  release:
+    name: Publish
+    if: inputs.release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source versions.env
+          TAG="$VLCKIT_VERSION-gplfree.$BUILD_REVISION"
+          cat out/*.sha256
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "VLCKit $TAG" \
+            --notes "VLCKit $VLCKIT_VERSION built without GPL code, with the complete source for each framework." \
+            out/*.tar.xz out/*.sha256 out/licences-*.txt

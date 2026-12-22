@@ -1,0 +1,153 @@
+From 2d6a42f57a93820fca1df6ea60dda70f79e9e18a Mon Sep 17 00:00:00 2001
+From: AntiES VLCKit build <noreply@example.invalid>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH 51/52] modules: leave out the plugins with GPL sources
+
+RTP and RTSP output, the dummy interface, the syslog logger, the rotate filter
+and the mono and Dolby Surround mixers. Nothing in libvlc or VLCKit asks for
+them by name.
+---
+ modules/audio_filter/Makefile.am |  6 ------
+ modules/control/Makefile.am      |  2 --
+ modules/logger/Makefile.am       |  5 -----
+ modules/misc/Makefile.am         |  6 ------
+ modules/stream_out/Makefile.am   | 15 ---------------
+ modules/video_filter/Makefile.am |  9 +--------
+ 6 files changed, 1 insertion(+), 42 deletions(-)
+
+diff --git a/modules/audio_filter/Makefile.am b/modules/audio_filter/Makefile.am
+index 68b78cb..ea283d4 100644
+--- a/modules/audio_filter/Makefile.am
++++ b/modules/audio_filter/Makefile.am
+@@ -49,13 +49,9 @@ audio_filter_LTLIBRARIES = \
+ 	libstereo_widen_plugin.la
+ 
+ # Channel mixers
+-libdolby_surround_decoder_plugin_la_SOURCES = \
+-	audio_filter/channel_mixer/dolby.c
+ libheadphone_channel_mixer_plugin_la_SOURCES = \
+ 	audio_filter/channel_mixer/headphone.c
+ libheadphone_channel_mixer_plugin_la_LIBADD = $(LIBM)
+-libmono_plugin_la_SOURCES = audio_filter/channel_mixer/mono.c
+-libmono_plugin_la_LIBADD = $(LIBM)
+ libremap_plugin_la_SOURCES = audio_filter/channel_mixer/remap.c
+ libtrivial_channel_mixer_plugin_la_SOURCES = \
+ 	audio_filter/channel_mixer/trivial.c
+@@ -78,9 +74,7 @@ libsimple_channel_mixer_plugin_la_SOURCES += \
+ endif
+ 
+ audio_filter_LTLIBRARIES += \
+-	libdolby_surround_decoder_plugin.la \
+ 	libheadphone_channel_mixer_plugin.la \
+-	libmono_plugin.la \
+ 	libremap_plugin.la \
+ 	libsimple_channel_mixer_plugin.la \
+ 	libtrivial_channel_mixer_plugin.la
+diff --git a/modules/control/Makefile.am b/modules/control/Makefile.am
+index 2469a86..b9a3a4c 100644
+--- a/modules/control/Makefile.am
++++ b/modules/control/Makefile.am
+@@ -1,6 +1,5 @@
+ controldir = $(pluginsdir)/control
+ 
+-libdummy_plugin_la_SOURCES = control/dummy.c control/intromsg.h
+ libgestures_plugin_la_SOURCES = control/gestures.c
+ libhotkeys_plugin_la_SOURCES = control/hotkeys.c
+ libhotkeys_plugin_la_LIBADD = $(LIBM)
+@@ -10,7 +9,6 @@ liboldrc_plugin_la_SOURCES = control/oldrc.c control/intromsg.h
+ liboldrc_plugin_la_LIBADD = $(SOCKET_LIBS) $(LIBM)
+ 
+ control_LTLIBRARIES = \
+-	libdummy_plugin.la \
+ 	libgestures_plugin.la \
+ 	libhotkeys_plugin.la \
+ 	libnetsync_plugin.la \
+diff --git a/modules/logger/Makefile.am b/modules/logger/Makefile.am
+index 4addf6d..1c87226 100644
+--- a/modules/logger/Makefile.am
++++ b/modules/logger/Makefile.am
+@@ -4,11 +4,6 @@ libconsole_logger_plugin_la_SOURCES = logger/console.c
+ libfile_logger_plugin_la_SOURCES = logger/file.c
+ logger_LTLIBRARIES = libconsole_logger_plugin.la libfile_logger_plugin.la
+ 
+-libsyslog_plugin_la_SOURCES = logger/syslog.c
+-if HAVE_SYSLOG
+-logger_LTLIBRARIES += libsyslog_plugin.la
+-endif
+-
+ libsd_journal_plugin_la_SOURCES = logger/journal.c
+ libsd_journal_plugin_la_CPPFLAGS = $(AM_CPPFLAGS) $(SYSTEMD_CFLAGS)
+ libsd_journal_plugin_la_LIBADD = $(SYSTEMD_LIBS)
+diff --git a/modules/misc/Makefile.am b/modules/misc/Makefile.am
+index 7c187d2..f1e7363 100644
+--- a/modules/misc/Makefile.am
++++ b/modules/misc/Makefile.am
+@@ -68,12 +68,6 @@ misc_LTLIBRARIES += \
+ 	libaddonsfsstorage_plugin.la
+ endif
+ 
+-libvod_rtsp_plugin_la_SOURCES = misc/rtsp.c
+-libvod_rtsp_plugin_la_LIBADD = $(SOCKET_LIBS)
+-if ENABLE_SOUT
+-misc_LTLIBRARIES += libvod_rtsp_plugin.la
+-endif
+-
+ libxml_plugin_la_SOURCES = misc/xml/libxml.c
+ libxml_plugin_la_CFLAGS = $(AM_CFLAGS) $(LIBXML2_CFLAGS)
+ libxml_plugin_la_LIBADD = $(LIBXML2_LIBS)
+diff --git a/modules/stream_out/Makefile.am b/modules/stream_out/Makefile.am
+index 4cb3152..3278649 100644
+--- a/modules/stream_out/Makefile.am
++++ b/modules/stream_out/Makefile.am
+@@ -44,21 +44,6 @@ sout_LTLIBRARIES = \
+ 	libstream_out_setid_plugin.la \
+ 	libstream_out_transcode_plugin.la
+ 
+-# RTP plugin
+-sout_LTLIBRARIES += libstream_out_rtp_plugin.la
+-libstream_out_rtp_plugin_la_SOURCES = \
+-	stream_out/rtp.c stream_out/rtp.h stream_out/rtpfmt.c \
+-	stream_out/rtcp.c stream_out/rtsp.c stream_out/vod.c
+-libstream_out_rtp_plugin_la_CFLAGS = $(AM_CFLAGS)
+-libstream_out_rtp_plugin_la_LIBADD = $(SOCKET_LIBS) $(LIBPTHREAD)
+-if HAVE_GCRYPT
+-SRTP_CFLAGS = -I$(srcdir)/access/rtp
+-SRTP_LIBS = libvlc_srtp.la
+-libstream_out_rtp_plugin_la_CFLAGS += -DHAVE_SRTP $(SRTP_CFLAGS) \
+-	$(GCRYPT_CFLAGS)
+-libstream_out_rtp_plugin_la_LIBADD += $(SRTP_LIBS) $(GCRYPT_LIBS)
+-endif
+-
+ # Chromaprint plugin
+ libstream_out_chromaprint_plugin_la_SOURCES = stream_out/chromaprint.c stream_out/chromaprint_data.h dummy.cpp
+ libstream_out_chromaprint_plugin_la_CPPFLAGS = $(AM_CPPFLAGS) $(CHROMAPRINT_CFLAGS)
+diff --git a/modules/video_filter/Makefile.am b/modules/video_filter/Makefile.am
+index 8b90f0b..00dac7e 100644
+--- a/modules/video_filter/Makefile.am
++++ b/modules/video_filter/Makefile.am
+@@ -51,12 +51,6 @@ libpuzzle_plugin_la_SOURCES = \
+ libpuzzle_plugin_la_LIBADD = $(LIBM)
+ libripple_plugin_la_SOURCES = video_filter/ripple.c
+ libripple_plugin_la_LIBADD = $(LIBM)
+-librotate_plugin_la_SOURCES = video_filter/rotate.c
+-librotate_plugin_la_LIBADD = libvlc_motion.la $(LIBM)
+-librotate_plugin_la_LDFLAGS = $(AM_LDFLAGS) -rpath '$(video_filterdir)'
+-if HAVE_DARWIN
+-librotate_plugin_la_LDFLAGS += -Wl,-framework,IOKit,-framework,CoreFoundation
+-endif
+ libscale_plugin_la_SOURCES = video_filter/scale.c
+ libscene_plugin_la_SOURCES = video_filter/scene.c
+ libscene_plugin_la_LIBADD = $(LIBM)
+@@ -104,8 +98,7 @@ video_filter_LTLIBRARIES = \
+ 	libvhs_plugin.la \
+ 	libfps_plugin.la \
+ 	libfreeze_plugin.la \
+-	libpuzzle_plugin.la \
+-	librotate_plugin.la
++	libpuzzle_plugin.la
+ 
+ # macOS / iOS hardware video filters
+ libci_filters_plugin_la_SOURCES = video_filter/ci_filters.m codec/vt_utils.c codec/vt_utils.h
+-- 
+2.43.0
+

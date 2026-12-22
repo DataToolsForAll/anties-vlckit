@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Builds VLCKit without its GPL parts. Needs a Mac with Xcode.
+#   scripts/build.sh ios|tvos [work folder]
+# Result: <work folder>/VLCKit/build/<name>.xcframework, for arm64 devices and arm64 simulators.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/versions.env"
+
+case "${1:-}" in
+  ios)  FLAGS=-vf;  NAME=MobileVLCKit ;;
+  tvos) FLAGS=-vft; NAME=TVVLCKit ;;
+  *) echo "usage: $0 ios|tvos [work folder]" >&2; exit 2 ;;
+esac
+WORK="${2:-$ROOT/work-$1}"
+mkdir -p "$WORK"
+WORK="$(cd "$WORK" && pwd)"
+KIT="$WORK/VLCKit"
+
+export GIT_AUTHOR_NAME="AntiES VLCKit build" GIT_AUTHOR_EMAIL=noreply@example.invalid
+export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+
+if [ ! -d "$KIT/.git" ]; then
+  git init -q "$KIT"
+  git -C "$KIT" remote add origin "$VLCKIT_REPO"
+  git -C "$KIT" fetch -q --depth 1 origin "$VLCKIT_COMMIT"
+  git -C "$KIT" checkout -q -B gpl-free FETCH_HEAD
+  git -C "$KIT" am "$ROOT"/patches/vlckit/*.patch
+fi
+# VLCKit's own script checks out VLC and applies everything in this folder in name order.
+cp "$ROOT"/patches/vlc/*.patch "$KIT/libvlc/patches/"
+
+tested="$(sed -n 's/^TESTEDHASH="\([0-9a-f]*\)".*/\1/p' "$KIT/buildMobileVLCKit.sh")"
+case "$VLC_COMMIT" in
+  "$tested"*) [ -n "$tested" ] ;;
+  *) echo "error: VLCKit expects VLC $tested, versions.env says $VLC_COMMIT" >&2; exit 1 ;;
+esac
+
+# No signing (the app signs the framework when it embeds it), and write the linker's
+# list of every object file, which scripts/check_licences.py reads.
+cat > "$WORK/overrides.xcconfig" <<XC
+CODE_SIGNING_ALLOWED = NO
+CODE_SIGNING_REQUIRED = NO
+CODE_SIGN_IDENTITY =
+LD_GENERATE_MAP_FILE = YES
+LD_MAP_FILE_PATH = $WORK/maps/\$(PRODUCT_NAME)-\$(PLATFORM_NAME)-\$(CURRENT_ARCH).txt
+XC
+mkdir -p "$WORK/maps"
+export XCODE_XCCONFIG_FILE="$WORK/overrides.xcconfig"
+export MAKE_JOBS="${MAKE_JOBS:-$(( $(sysctl -n hw.ncpu) + 1 ))}"
+
+cd "$KIT"
+./buildMobileVLCKit.sh "$FLAGS" -a aarch64
+
+for platform in arm64 arm64-simulator; do
+  test -f "build/$NAME.xcframework/$1-$platform/$NAME.framework/$NAME" || {
+    echo "error: $NAME.xcframework has no $1-$platform slice" >&2; exit 1; }
+done
+echo "Built $KIT/build/$NAME.xcframework"

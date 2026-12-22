@@ -1,0 +1,30 @@
+From 63b769feab92c94e1a293b332192200d7fcc7a2c Mon Sep 17 00:00:00 2001
+From: AntiES VLCKit build <noreply@example.invalid>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH 52/52] contrib: ffmpeg: build without LAME
+
+The author of LAME's fft.c says it may fall under the GPL. It only encodes MP3,
+which playback never needs.
+---
+ contrib/src/ffmpeg/rules.mak | 5 +----
+ 1 file changed, 1 insertion(+), 4 deletions(-)
+
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index bd89b38..896327d 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -76,10 +76,7 @@ endif
+ ifndef BUILD_NETWORK
+ FFMPEGCONF += --disable-network
+ endif
+-ifdef BUILD_ENCODERS
+-FFMPEGCONF += --enable-libmp3lame
+-DEPS_ffmpeg += lame $(DEPS_lame)
+-else
++ifndef BUILD_ENCODERS
+ FFMPEGCONF += --disable-encoders --disable-muxers
+ endif
+ 
+-- 
+2.43.0
+

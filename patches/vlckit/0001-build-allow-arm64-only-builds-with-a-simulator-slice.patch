@@ -1,0 +1,45 @@
+From 6e442a64ea331d5b8a29c0969bfb5c27698ae8fc Mon Sep 17 00:00:00 2001
+From: AntiES VLCKit build <noreply@example.invalid>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] build: allow arm64-only builds with a simulator slice, drop
+ LAME
+
+With "-f -a aarch64" both the device and the simulator libraries were built, but
+the simulator framework was left out of the xcframework.
+---
+ buildMobileVLCKit.sh | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/buildMobileVLCKit.sh b/buildMobileVLCKit.sh
+index 3e274a0..4e7c65e 100755
+--- a/buildMobileVLCKit.sh
++++ b/buildMobileVLCKit.sh
+@@ -573,6 +573,7 @@ buildLibVLC() {
+         --disable-libmpeg2 \
+         --disable-chromaprint \
+         --disable-mad \
++        --disable-lame \
+         --enable-fribidi \
+         --enable-libxml2 \
+         --enable-freetype2 \
+@@ -1187,7 +1188,7 @@ if [ "$TVOS" = "yes" ]; then
+             spopd
+         fi
+     fi
+-    if [ "$FARCH" = "all" ] || (is_simulator_arch $arch);then
++    if [ "$FARCH" = "all" -o "$BUILD_SIMULATOR" = "yes" ] || (is_simulator_arch $arch);then
+         platform="appletvsimulator"
+         buildxcodeproj MobileVLCKit "TVVLCKit" ${platform}
+         dsymfolder=$PROJECT_DIR/build/TVVLCKit-${platform}.xcarchive/dSYMs/TVVLCKit.framework.dSYM
+@@ -1223,7 +1224,7 @@ if [ "$IOS" = "yes" ]; then
+             spopd
+         fi
+     fi
+-    if [ "$FARCH" = "all" ] || (is_simulator_arch $arch);then
++    if [ "$FARCH" = "all" -o "$BUILD_SIMULATOR" = "yes" ] || (is_simulator_arch $arch);then
+         platform="iphonesimulator"
+         buildxcodeproj MobileVLCKit "MobileVLCKit" ${platform}
+         dsymfolder=$PROJECT_DIR/build/MobileVLCKit-${platform}.xcarchive/dSYMs/MobileVLCKit.framework.dSYM
+-- 
+2.43.0
+
