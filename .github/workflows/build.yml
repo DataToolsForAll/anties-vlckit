@@ -60,6 +60,9 @@ jobs:
           sudo xcode-select -s "$XCODE_APP"
           xcodebuild -version
 
+      - name: GNU make
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install make
+
       - name: Build
         run: |
           mkdir -p "$RUNNER_TEMP/w" out

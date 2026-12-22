@@ -12,6 +12,14 @@ case "${1:-}" in
   tvos) FLAGS=-vft; NAME=TVVLCKit ;;
   *) echo "usage: $0 ios|tvos [work folder]" >&2; exit 2 ;;
 esac
+# VLC's ninja makes the job pipe of Apple's make 3.81 non-blocking, which stops that make with
+# "read jobs pipe: Resource temporarily unavailable". Make 4.4 hands out jobs through a named pipe instead.
+GNU_MAKE="$(brew --prefix make 2>/dev/null || true)/libexec/gnubin"
+[ ! -x "$GNU_MAKE/make" ] || export PATH="$GNU_MAKE:$PATH"
+case "$(make --version | sed -n '1s/.* //p')" in
+  3.*|4.[0-3]|4.[0-3].*) echo "error: needs GNU make 4.4 or newer (brew install make)" >&2; exit 1 ;;
+esac
+
 WORK="${2:-$ROOT/work-$1}"
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd)"
