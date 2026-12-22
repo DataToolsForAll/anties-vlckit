@@ -1,1 +1,6 @@
-[]
+[
+  {
+    "file": "^libclang_rt\\.[a-z]+\\.a\\(",
+    "reason": "Apple's compiler adds its own helper functions (LLVM compiler-rt, Apache-2.0 with the LLVM exception) to everything it builds. They are not part of VLC."
+  }
+]

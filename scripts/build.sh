@@ -65,4 +65,9 @@ for platform in arm64 arm64-simulator; do
   test -f "build/$NAME.xcframework/$1-$platform/$NAME.framework/$NAME" || {
     echo "error: $NAME.xcframework has no $1-$platform slice" >&2; exit 1; }
 done
+# Xcode links from one merged archive; the check needs it to trace every object back to its library.
+for map in "$WORK"/maps/*.txt; do
+  cp -L "$(grep -m1 -oE '/[^]]*libStaticLibVLC\.a' "$map")" "${map%.txt}.a"
+done
+xcodebuild -version > "$WORK/xcode-version.txt"
 echo "Built $KIT/build/$NAME.xcframework"

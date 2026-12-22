@@ -22,7 +22,7 @@ The patches are in `patches/`. They go on top of VideoLAN's own patches.
 
 ## Building
 
-On a Mac with Xcode 26 and GNU make 4.4 (`brew install make`): `scripts/build.sh ios` or `scripts/build.sh tvos`. Or run the *Build VLCKit* workflow, which also:
+On a Mac with Xcode 26 and GNU make 4.4 (`brew install make`): `scripts/build.sh ios` or `scripts/build.sh tvos`. Or run the *Build VLCKit* workflow, which also (on Linux, from the saved build, so this part can run again by itself):
 
 1. reads the linker's list of every object file in the framework, finds the source of each and all headers it includes, and
    fails if any is GPL-only (`scripts/check_licences.py`);

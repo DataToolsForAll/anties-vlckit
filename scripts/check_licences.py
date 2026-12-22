@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Fails when GPL code ended up in a build.
 
-  check_licences.py --contrib <dir>... --vlc-build <dir>... --vlc <dir> [--kit <dir>] <linker map>...
+  check_licences.py --contrib <dir>... --vlc-build <dir>... --vlc <dir> [--install <dir>...] [--kit <dir>] <linker map>...
 
 The linker map lists every object file inside the finished framework. For each one this finds the
 source file it was compiled from, plus every header that source includes from the same package, and
 reads the license at the top. A file counts as GPL when it names the GNU GPL and offers no LGPL or
 permissive alternative. An object whose source can't be found is also a failure, so nothing is
 skipped silently. Known exceptions are in licence-exceptions.json, each with its reason.
+
+VLCKit first merges all libraries into one archive, so its map names only that. When the merged
+archive lies next to the map (same name, .a instead of .txt), each object in it is traced back to the
+installed library with the very same object, by content.
 """
-import argparse, collections, functools, json, os, re, sys
+import argparse, collections, functools, hashlib, json, os, re, sys
 
 SOURCE = ('.c', '.cc', '.cpp', '.cxx', '.m', '.mm', '.S', '.s', '.asm')
 OBJECT = re.compile(r'(\S[^\n]*?/)?([^/\s()]+\.a)(?:\[\d+\])?\(([^()\n]+\.o)\)')
@@ -32,6 +36,30 @@ def read(path):
         return f.read()
 
 
+def digest(data):
+    return hashlib.sha256(data.rstrip(b'\0\n')).hexdigest()       # archives pad objects differently
+
+
+def members(path):
+    """(object name, digest) for every object in a static library."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if data[:8] != b'!<arch>\n':
+        sys.exit(f'error: {path} is not a static library for one processor type')
+    at = 8
+    while at + 60 <= len(data):
+        head = data[at:at + 60]
+        name, size = head[:16].decode().strip(), int(head[48:58])
+        body = data[at + 60:at + 60 + size]
+        at += 60 + size + size % 2
+        if name.startswith('#1/'):
+            n = int(name[3:])
+            name, body = body[:n].rstrip(b'\0').decode(), body[n:]
+        name = name.rstrip('/')
+        if name.endswith('.o'):
+            yield name, digest(body)
+
+
 class Tree:
     """All files of one package, or of VLC itself."""
 
@@ -49,6 +77,19 @@ class Tree:
                     self.archives.add(name)
                 else:
                     self.by_name[name].append(os.path.join(folder, name))
+
+    @functools.cached_property
+    def by_digest(self):
+        out = collections.defaultdict(list)
+        for paths in self.objects.values():
+            for p in paths:
+                with open(p, 'rb') as f:
+                    out[digest(f.read())].append(p)
+        return out
+
+    def built(self, obj, content):
+        """Where object `obj` was built: the very same file if it is there, else every file of that name."""
+        return (self.by_digest.get(content) if content else None) or self.objects.get(obj, [])
 
     def sources(self, obj, object_dirs):
         """Candidate sources for object file `obj`, best match first."""
@@ -124,6 +165,7 @@ def main():
     ap.add_argument('--contrib', action='append', default=[], help='VLC contrib build folder')
     ap.add_argument('--vlc', required=True, help='VLC source folder')
     ap.add_argument('--vlc-build', action='append', default=[], help='VLC build folder')
+    ap.add_argument('--install', action='append', default=[], help='folder with the installed static libraries')
     ap.add_argument('--kit', help='VLCKit source folder')
     ap.add_argument('--minimum', type=int, default=1000, help='fail when fewer objects are listed')
     ap.add_argument('maps', nargs='+')
@@ -132,10 +174,38 @@ def main():
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'licence-exceptions.json')) as f:
         exceptions = json.load(f)
 
-    linked, direct = set(), set()
+    installed = collections.defaultdict(set)                       # digest -> {(library, object)}
+    for root in a.install:
+        for folder, _, files in os.walk(root, followlinks=True):
+            for name in files:
+                if name.endswith('.a'):
+                    for obj, content in members(os.path.join(folder, name)):
+                        installed[content].add((name, obj))
+
+    linked, direct, untraced = set(), set(), []
     for m in a.maps:
         text = read(m)
-        linked |= {(g[1], g[2]) for g in OBJECT.findall(text)}
+        found = {(g[1], g[2]) for g in OBJECT.findall(text)}
+        merged = os.path.splitext(m)[0] + '.a'
+        if os.path.isfile(merged):
+            # The merged archive is the only one that also holds VLCKit's own StaticLibVLC.o.
+            name = next((x for x, obj in found if obj == 'StaticLibVLC.o'), None)
+            if not name:
+                sys.exit(f'error: {m} does not mention the merged archive')
+            contents = collections.defaultdict(set)
+            for obj, content in members(merged):
+                contents[obj].add(content)
+            for obj in {o for x, o in found if x == name}:
+                if obj == 'StaticLibVLC.o':
+                    direct.add(obj)
+                for content in contents.get(obj, {None}) if obj != 'StaticLibVLC.o' else ():
+                    origin = sorted(installed.get(content, ()))
+                    if origin:
+                        linked.add((*origin[0], content))
+                    else:
+                        untraced.append(f'{name}({obj}) is in none of the installed libraries')
+            found = {f for f in found if f[0] != name}
+        linked |= {(x, obj, None) for x, obj in found}
         # objects linked without an archive: VLCKit's own Objective-C files
         direct |= {os.path.basename(x) for x in re.findall(r'^\[\s*\d+\]\s+(/\S[^\n()]*\.o)$', text, re.M)}
 
@@ -147,7 +217,7 @@ def main():
     builds = [Tree(b) for b in a.vlc_build]
     kit = [Tree(os.path.join(a.kit, d)) for d in ('Sources', 'Headers')] if a.kit else []
 
-    gpl, missing, checked = {}, [], 0
+    gpl, missing, checked = {}, untraced, 0
 
     def check(trees, archive, obj, dirs, only=()):
         nonlocal checked
@@ -166,9 +236,9 @@ def main():
                             gpl.setdefault(rel, f'{archive}({obj})')
         return ok
 
-    for archive, obj in sorted(linked):
+    for archive, obj, content in sorted(linked, key=str):
         owners = [t for t in packages if archive in t.archives]
-        dirs = [os.path.dirname(p) for t in owners + builds for p in t.objects.get(obj, [])]
+        dirs = [os.path.dirname(p) for t in owners + builds for p in t.built(obj, content)]
         if any(archive in b.archives for b in builds):
             trees = [vlc[d] for d in core.get(archive, ['modules'])]
             # libhttps_plugin.a(libvlc_http_la-file.o): the prefix names the library that lists file.c

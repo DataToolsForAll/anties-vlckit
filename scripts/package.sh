@@ -26,7 +26,7 @@ cp "$VLC/COPYING.LIB" "$STAGE/$NAME-binary/COPYING.LIB"
   echo "VLCKit commit: $VLCKIT_COMMIT"
   echo "VLC commit: $VLC_COMMIT"
   echo "Changes: the patches in the source archive's recipe/patches folder"
-  xcodebuild -version
+  cat "$2/xcode-version.txt"
 } > "$STAGE/$NAME-binary/BUILD-INFO.txt"
 tar -C "$STAGE" -cJf "$OUT/$NAME-$LABEL.tar.xz" "$NAME-binary"
 

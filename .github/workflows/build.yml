@@ -12,6 +12,10 @@ on:
         description: "Mac image to build on"
         type: string
         default: macos-26
+      built_in:
+        description: "Number of an earlier run: check and pack its build instead of building again"
+        type: string
+        default: ""
 
 concurrency:
   group: build
@@ -48,6 +52,7 @@ jobs:
   build:
     name: ${{ matrix.platform }}
     needs: recipe
+    if: inputs.built_in == ''
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 350
     strategy:
@@ -69,31 +74,77 @@ jobs:
 
       - name: Build
         run: |
-          mkdir -p "$RUNNER_TEMP/w" out
-          scripts/build.sh ${{ matrix.platform }} "$RUNNER_TEMP/w" > out/build-${{ matrix.platform }}.log 2>&1 || {
-            grep -nE "error:|Error [0-9]|\*\*\*" out/build-${{ matrix.platform }}.log | tail -40
-            tail -80 out/build-${{ matrix.platform }}.log
+          mkdir -p "$RUNNER_TEMP/w"
+          scripts/build.sh ${{ matrix.platform }} "$RUNNER_TEMP/w" > "$RUNNER_TEMP/w/build.log" 2>&1 || {
+            grep -nE "error:|Error [0-9]|\*\*\*" "$RUNNER_TEMP/w/build.log" | tail -40
+            tail -80 "$RUNNER_TEMP/w/build.log"
             exit 1
           }
 
+      # Everything the next job needs, so that it can run again without building again.
+      - name: Save the build
+        run: |
+          sudo tar -C / --exclude='*/extras/tools' --zstd -cf work-${{ matrix.platform }}.tar.zst "${RUNNER_TEMP#/}/w"
+          ls -lh work-*.tar.zst
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: work-${{ matrix.platform }}
+          path: work-${{ matrix.platform }}.tar.zst
+          compression-level: 0
+          retention-days: 14
+
+  check:
+    name: Check licences and pack ${{ matrix.platform }}
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result != 'skipped' || inputs.built_in != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, tvos]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: work-${{ matrix.platform }}
+          run-id: ${{ inputs.built_in || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # At the same place as on the Mac: the build folders hold full paths.
+      - name: Unpack the build
+        run: |
+          sudo tar -C / --zstd -xf work-${{ matrix.platform }}.tar.zst
+          rm work-${{ matrix.platform }}.tar.zst
+          sudo chown -R "$USER" /Users
+          echo "W=$(ls -d /Users/runner/work/*/w)" >> "$GITHUB_ENV"
+
       - name: Reject GPL code
         run: |
-          VLC="$RUNNER_TEMP/w/VLCKit/libvlc/vlc"
+          mkdir -p out
+          VLC="$W/VLCKit/libvlc/vlc"
           case ${{ matrix.platform }} in ios) OS=iPhone ;; tvos) OS=AppleTV ;; esac
+          status=0
           for kind in OS Simulator; do
-            map=$(ls "$RUNNER_TEMP"/w/maps/*.txt | grep -i "$([ $kind = OS ] && echo 'os-arm64' || echo 'simulator-arm64')")
+            map=$(ls "$W"/maps/*.txt | grep -i "$([ $kind = OS ] && echo 'os-arm64' || echo 'simulator-arm64')")
             python3 scripts/check_licences.py \
               --contrib "$VLC/contrib/$OS$kind-aarch64" \
-              --vlc "$VLC" --vlc-build "$VLC/build-$OS$kind/arm64" \
-              --kit "$RUNNER_TEMP/w/VLCKit" $map | tee -a out/licences-${{ matrix.platform }}.txt
+              --vlc "$VLC" --vlc-build "$VLC/build-$OS$kind/arm64" --install "$VLC/install-$OS$kind/arm64" \
+              --kit "$W/VLCKit" "$map" | tee -a out/licences-${{ matrix.platform }}.txt || status=1
           done
+          exit $status
 
       - name: Package with source
-        run: scripts/package.sh ${{ matrix.platform }} "$RUNNER_TEMP/w" out
+        run: scripts/package.sh ${{ matrix.platform }} "$W" out
 
-      - name: Keep linker maps
+      - name: Keep the build log and linker maps
         if: always()
-        run: tar -C "$RUNNER_TEMP/w" -czf out/maps-${{ matrix.platform }}.tar.gz maps || true
+        run: tar -C "$W" -czf out/maps-${{ matrix.platform }}.tar.gz --exclude='*.a' build.log maps || true
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -104,8 +155,8 @@ jobs:
 
   release:
     name: Publish
-    if: inputs.release
-    needs: build
+    if: ${{ !cancelled() && inputs.release && needs.check.result == 'success' }}
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -114,6 +165,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: "{ios,tvos}"
           merge-multiple: true
       - name: Create the release
         env:
