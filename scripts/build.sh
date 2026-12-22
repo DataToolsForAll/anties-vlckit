@@ -66,8 +66,15 @@ for platform in arm64 arm64-simulator; do
     echo "error: $NAME.xcframework has no $1-$platform slice" >&2; exit 1; }
 done
 # Xcode links from one merged archive; the check needs it to trace every object back to its library.
+# "archive" may have moved it out of the build folder that the map names.
 for map in "$WORK"/maps/*.txt; do
-  cp -L "$(grep -m1 -oE '/[^]]*libStaticLibVLC\.a' "$map")" "${map%.txt}.a"
+  lib="$(grep -m1 -oE '/[^]]*libStatic(LibVLC|TVLibvlc)\.a' "$map" || true)"
+  platform="$(basename "$map" | sed -E 's/^[^-]*-([a-z]+)-.*/\1/')"
+  for from in "$lib" "build/$NAME-$platform.xcarchive/Products/usr/local/lib/${lib##*/}"; do
+    [ -z "$lib" ] || [ ! -f "$from" ] || { cp -L "$from" "${map%.txt}.a"; break; }
+  done
+  # The licence check refuses what it can't trace, so a missing archive can't slip through. Keep the build.
+  [ -f "${map%.txt}.a" ] || echo "warning: no merged archive for $map (${lib:-none named})"
 done
 xcodebuild -version > "$WORK/xcode-version.txt"
 echo "Built $KIT/build/$NAME.xcframework"

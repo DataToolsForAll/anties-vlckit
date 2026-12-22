@@ -83,11 +83,14 @@ jobs:
 
       # Everything the next job needs, so that it can run again without building again.
       - name: Save the build
+        id: save
+        if: ${{ !cancelled() }}
         run: |
           sudo tar -C / --exclude='*/extras/tools' --zstd -cf work-${{ matrix.platform }}.tar.zst "${RUNNER_TEMP#/}/w"
           ls -lh work-*.tar.zst
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.save.outcome == 'success' }}
         with:
           name: work-${{ matrix.platform }}
           path: work-${{ matrix.platform }}.tar.zst
