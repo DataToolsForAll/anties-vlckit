@@ -107,6 +107,8 @@ class Tree:
                 tail = os.path.dirname(p).split(os.sep)
                 best = 0
                 for d in object_dirs:
+                    # cmake builds src/x.c as src/CMakeFiles/target.dir/x.c.o
+                    d = re.sub(r'[/\\]CMakeFiles[/\\][^/\\]+\.dir(?=[/\\]|$)', '', d)
                     parts = [x for x in d.split(os.sep) if x != '.libs']
                     n = 0
                     while n < min(len(tail), len(parts)) and tail[-1 - n] == parts[-1 - n]:

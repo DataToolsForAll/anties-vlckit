@@ -82,6 +82,21 @@ class CheckLicences(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('NO SOURCE FOUND: libStaticLibVLC.a(decode.o)', out)
 
+    def test_cmake_objects_belong_to_the_folder_they_were_built_for(self):
+        """A test program has a bits.c of its own; the library's is another file."""
+        files = {'contrib/flac/src/libFLAC/libFLAC.a': '',
+                 'contrib/flac/src/libFLAC/bits.c': LGPL, 'contrib/flac/src/test_libFLAC/bits.c': GPL,
+                 'contrib/flac/src/libFLAC/CMakeFiles/FLAC.dir/bits.c.o': 'LIB',
+                 'contrib/flac/src/test_libFLAC/CMakeFiles/test_libFLAC.dir/bits.c.o': 'TEST'}
+        def check(content):
+            return self.run_check(files, ['x/libStaticLibVLC.a(StaticLibVLC.o)', 'x/libStaticLibVLC.a[7](bits.c.o)'], archives={
+                'map.a': [('StaticLibVLC.o', b'own'), ('bits.c.o', content)], 'install/libFLAC.a': [('bits.c.o', content)]})
+        code, out = check(b'LIB')
+        self.assertEqual(code, 0, out)
+        code, out = check(b'TEST')
+        self.assertEqual(code, 1)
+        self.assertIn('GPL: flac/src/test_libFLAC/bits.c', out)
+
     def test_every_exception_has_a_reason(self):
         for entry in json.loads(SCRIPT.with_name('licence-exceptions.json').read_text()):
             self.assertGreater(len(entry['reason']), 40)
