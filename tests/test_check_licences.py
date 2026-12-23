@@ -82,6 +82,13 @@ class CheckLicences(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('NO SOURCE FOUND: libStaticLibVLC.a(decode.o)', out)
 
+    def test_the_mac_map_does_not_mention_the_module_list(self):
+        files = {'contrib/lib/a/decode.c': '/* GNU General Public License */', 'contrib/lib/a/decode.o': 'gpl', 'contrib/lib/libx.a': ''}
+        status, out = self.run_check(files, ['x/libStaticLibVLC.a(decode.o)'], archives={
+            'map.a': [('StaticLibVLC.o', b'own'), ('decode.o', b'gpl')], 'install/libx.a': [('decode.o', b'gpl')]})
+        self.assertEqual(status, 1)
+        self.assertIn('GPL: ', out)
+
     def test_cmake_objects_belong_to_the_folder_they_were_built_for(self):
         """A test program has a bits.c of its own; the library's is another file."""
         files = {'contrib/flac/src/libFLAC/libFLAC.a': '',

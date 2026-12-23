@@ -192,6 +192,8 @@ def main():
         if os.path.isfile(merged):
             # The merged archive is the only one that also holds VLCKit's own StaticLibVLC.o.
             name = next((x for x, obj in found if obj == 'StaticLibVLC.o'), None)
+            # On the Mac nothing needs that object, so it isn't linked; there the library's own name tells.
+            name = name or next((x for x, _ in found if x == 'libStaticLibVLC.a'), None)
             if not name:
                 sys.exit(f'error: {m} does not mention the merged archive')
             contents = collections.defaultdict(set)
