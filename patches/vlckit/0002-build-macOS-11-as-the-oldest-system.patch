@@ -1,0 +1,26 @@
+From 8adf42dcfce2d9bbcab1b8d71aa5475cd814090b Mon Sep 17 00:00:00 2001
+From: AntiES VLCKit build <noreply@example.invalid>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] build: macOS 11 as the oldest system
+
+Apple silicon starts there, and current SDKs no longer support 10.9.
+---
+ buildMobileVLCKit.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/buildMobileVLCKit.sh b/buildMobileVLCKit.sh
+index 4e7c65e..49036fe 100644
+--- a/buildMobileVLCKit.sh
++++ b/buildMobileVLCKit.sh
+@@ -111,7 +111,7 @@ do
+              IOS=no
+              BITCODE=no
+              SDK_VERSION=`xcrun --sdk macosx --show-sdk-version`
+-             SDK_MIN=10.9
++             SDK_MIN=11.0
+              OSVERSIONMINCFLAG=mmacosx
+              OSVERSIONMINLDFLAG=macos
+              BUILD_DEVICE=yes
+-- 
+2.56.1.windows.1
+

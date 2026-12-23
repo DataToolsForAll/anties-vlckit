@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Builds VLCKit without its GPL parts. Needs a Mac with Xcode.
-#   scripts/build.sh ios|tvos [work folder]
-# Result: <work folder>/VLCKit/build/<name>.xcframework, for arm64 devices and arm64 simulators.
+#   scripts/build.sh ios|tvos|macos [work folder]
+# Result: <work folder>/VLCKit/build/<name>.xcframework: arm64 devices and simulators, or arm64 and Intel Macs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/versions.env"
 
 case "${1:-}" in
-  ios)  FLAGS=-vf;  NAME=MobileVLCKit ;;
-  tvos) FLAGS=-vft; NAME=TVVLCKit ;;
-  *) echo "usage: $0 ios|tvos [work folder]" >&2; exit 2 ;;
+  ios)   FLAGS=(-vf -a aarch64);  NAME=MobileVLCKit; SLICES="ios-arm64 ios-arm64-simulator" ;;
+  tvos)  FLAGS=(-vft -a aarch64); NAME=TVVLCKit; SLICES="tvos-arm64 tvos-arm64-simulator" ;;
+  macos) FLAGS=(-vx); NAME=VLCKit; SLICES="macos-arm64_x86_64" ;;
+  *) echo "usage: $0 ios|tvos|macos [work folder]" >&2; exit 2 ;;
 esac
 # VLC's ninja makes the job pipe of Apple's make 3.81 non-blocking, which stops that make with
 # "read jobs pipe: Resource temporarily unavailable". Make 4.4 hands out jobs through a named pipe instead.
@@ -51,6 +52,7 @@ cat > "$WORK/overrides.xcconfig" <<XC
 CODE_SIGNING_ALLOWED = NO
 CODE_SIGNING_REQUIRED = NO
 CODE_SIGN_IDENTITY =
+MACOSX_DEPLOYMENT_TARGET = 11.0
 LD_GENERATE_MAP_FILE = YES
 LD_MAP_FILE_PATH = $WORK/maps/\$(PRODUCT_NAME)-\$(PLATFORM_NAME)-\$(CURRENT_ARCH).txt
 XC
@@ -59,19 +61,24 @@ export XCODE_XCCONFIG_FILE="$WORK/overrides.xcconfig"
 export MAKE_JOBS="${MAKE_JOBS:-$(( $(sysctl -n hw.ncpu) + 1 ))}"
 
 cd "$KIT"
-./buildMobileVLCKit.sh "$FLAGS" -a aarch64
+./buildMobileVLCKit.sh "${FLAGS[@]}"
 
-for platform in arm64 arm64-simulator; do
-  test -f "build/$NAME.xcframework/$1-$platform/$NAME.framework/$NAME" || {
-    echo "error: $NAME.xcframework has no $1-$platform slice" >&2; exit 1; }
+for slice in $SLICES; do
+  test -f "build/$NAME.xcframework/$slice/$NAME.framework/$NAME" || {
+    echo "error: $NAME.xcframework has no $slice slice" >&2; exit 1; }
 done
 # Xcode links from one merged archive; the check needs it to trace every object back to its library.
 # "archive" may have moved it out of the build folder that the map names.
 for map in "$WORK"/maps/*.txt; do
   lib="$(grep -m1 -oE '/[^]]*libStatic(LibVLC|TVLibvlc)\.a' "$map" || true)"
   platform="$(basename "$map" | sed -E 's/^[^-]*-([a-z]+)-.*/\1/')"
+  arch="$(basename "$map" .txt)"; arch="${arch##*-}"
   for from in "$lib" "build/$NAME-$platform.xcarchive/Products/usr/local/lib/${lib##*/}"; do
-    [ -z "$lib" ] || [ ! -f "$from" ] || { cp -L "$from" "${map%.txt}.a"; break; }
+    [ -z "$lib" ] || [ ! -f "$from" ] || {
+      # The check reads libraries for one processor type; the Mac one holds two.
+      lipo "$from" -thin "$arch" -output "${map%.txt}.a" 2>/dev/null || cp -L "$from" "${map%.txt}.a"
+      break
+    }
   done
   # The licence check refuses what it can't trace, so a missing archive can't slip through. Keep the build.
   [ -f "${map%.txt}.a" ] || echo "warning: no merged archive for $map (${lib:-none named})"

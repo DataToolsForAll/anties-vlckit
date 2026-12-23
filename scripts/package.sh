@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packs a finished build and the complete source it was made from.
-#   scripts/package.sh ios|tvos <work folder> <output folder>
+#   scripts/package.sh ios|tvos|macos <work folder> <output folder>
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -8,7 +8,8 @@ source "$ROOT/versions.env"
 case "${1:-}" in
   ios) NAME=MobileVLCKit ;;
   tvos) NAME=TVVLCKit ;;
-  *) echo "usage: $0 ios|tvos <work folder> <output folder>" >&2; exit 2 ;;
+  macos) NAME=VLCKit ;;
+  *) echo "usage: $0 ios|tvos|macos <work folder> <output folder>" >&2; exit 2 ;;
 esac
 KIT="$2/VLCKit"; VLC="$KIT/libvlc/vlc"
 mkdir -p "$3"
@@ -22,7 +23,7 @@ mkdir "$STAGE/$NAME-binary"
 cp -R "$KIT/build/$NAME.xcframework" "$STAGE/$NAME-binary/"
 NM="$(ls /usr/bin/llvm-nm* 2>/dev/null | sort -V | tail -n 1 || true)"
 for framework in "$STAGE/$NAME-binary/$NAME.xcframework"/*/"$NAME.framework"; do
-  "${NM:-nm}" -u "$framework/$NAME" | python3 "$ROOT/scripts/privacy_manifest.py" "$framework"
+  "${NM:-nm}" -u "$framework/$NAME" | python3 "$ROOT/scripts/privacy_manifest.py" "$([ -d "$framework/Versions" ] && echo "$framework/Versions/A/Resources" || echo "$framework")"
 done
 cp "$VLC/COPYING.LIB" "$STAGE/$NAME-binary/COPYING.LIB"
 {
